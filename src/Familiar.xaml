@@ -1,0 +1,88 @@
+<Canvas xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="228" Height="212">
+ <Canvas.Resources>
+  <LinearGradientBrush x:Key="fur" StartPoint=".4,0" EndPoint=".55,1">
+   <GradientStop Color="#575378" Offset="0"/><GradientStop Color="#38344F" Offset=".35"/><GradientStop Color="#292338" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="scarf" StartPoint=".4,0" EndPoint=".7,1">
+   <GradientStop Color="#92F0D2" Offset="0"/><GradientStop Color="#42B8AA" Offset=".48"/><GradientStop Color="#207588" Offset="1"/>
+  </LinearGradientBrush>
+  <LinearGradientBrush x:Key="gold" StartPoint=".2,0" EndPoint=".8,1">
+   <GradientStop Color="#FFF7B9" Offset="0"/><GradientStop Color="#FFCA59" Offset=".55"/><GradientStop Color="#EF8142" Offset="1"/>
+  </LinearGradientBrush>
+  <Style TargetType="Path">
+   <Setter Property="StrokeLineJoin" Value="Round"/><Setter Property="StrokeStartLineCap" Value="Round"/><Setter Property="StrokeEndLineCap" Value="Round"/>
+  </Style>
+  <Geometry x:Key="tail">M101 174 Q136 191 163 175 C204 152 170 121 190 100 C206 84 220 101 214 114 L219 112 Q222 134 207 142 C195 148 210 179 172 194 Q137 207 103 193 Z</Geometry>
+  <Geometry x:Key="cloak">M62 105 Q43 128 41 151 Q37 172 17 178 Q27 191 61 190 Q48 197 42 194 C69 206 118 201 157 186 Q145 170 144 154 Q142 126 123 106 Z</Geometry>
+  <Geometry x:Key="head">M41 68 C33 54 28 30 33 18 Q36 9 47 15 Q65 23 81 41 Q93 38 101 39 Q103 33 95 28 Q110 27 113 40 L121 42 Q133 25 152 18 Q161 15 162 25 Q163 49 155 69 Q164 80 163 92 L171 94 L161 104 L168 107 Q153 127 104 130 Q63 134 34 115 L24 107 L32 103 L23 96 L31 93 Q30 79 41 68Z</Geometry>
+  <Geometry x:Key="sp">M0 -14 Q2 -2 10 0 Q2 2 0 14 Q-2 2 -10 0 Q-2 -2 0 -14Z</Geometry>
+ </Canvas.Resources>
+ <!-- Soft edge on dark game scenes -->
+ <Ellipse Canvas.Left="39" Canvas.Top="186" Width="151" Height="18" Fill="#56221830"/>
+ <Path Data="{StaticResource tail}" Fill="#FFF0C9" Stroke="#FFF0C9" StrokeThickness="10"/>
+ <Path Data="{StaticResource tail}" Fill="{StaticResource fur}" Stroke="#231A34" StrokeThickness="5"/>
+ <Path Data="M204 98 Q216 102 211 117 L216 116 Q216 134 202 142 Q196 146 197 151 L183 140 Q181 121 188 108 Q195 97 204 98" Fill="#8176A4"/>
+ <Path Data="M187 123 Q191 102 203 104" Stroke="#B3A8DE" StrokeThickness="4"/>
+ <Path Data="M183 149 Q189 154 198 154 M183 158 Q189 163 196 163" Stroke="#EEE4C8" StrokeThickness="3"/>
+ <Path Data="{StaticResource cloak}" Stroke="#FFF0C9" StrokeThickness="10" Fill="#FFF0C9"/>
+ <Path Data="{StaticResource cloak}" Fill="{StaticResource scarf}" Stroke="#231A34" StrokeThickness="5"/>
+ <Path Data="M57 128 Q50 165 25 178 Q48 190 96 176 L80 127 Z" Fill="#197083"/>
+ <Path Data="M32 181 Q50 177 54 144 M127 128 Q137 135 142 170" Stroke="#FFD679" StrokeThickness="3"/>
+ <Path Data="M73 125 Q60 159 49 187 Q71 198 102 196 Q131 200 149 186 Q137 176 130 141 L119 119" Stroke="#241D35" StrokeThickness="4" Fill="#332D49"/>
+ <Path Data="M88 138 L103 159 L119 134" Fill="#5E5477"/>
+ <!-- Little boots, satchel, strap -->
+ <Path Data="M63 179 Q40 180 44 192 C47 201 82 201 81 193 Q81 181 63 179 M130 177 C146 175 155 186 151 193 Q149 199 122 198 C112 197 115 179 130 177Z" Fill="#4D4567" Stroke="#211930" StrokeThickness="4"/>
+ <Path Data="M52 192 L53 189 M61 194 L61 190 M139 194 L138 190 M146 192 L145 189" Stroke="#211930" StrokeThickness="3"/>
+ <Path Data="M113 129 L126 138 L74 180 L63 165Z" Fill="#AE6141" Stroke="#261A30" StrokeThickness="3"/>
+ <Path Data="M116 138 L72 171" Stroke="#E89B5D" StrokeThickness="2"/>
+ <Path Data="M50 153 L77 158 Q83 159 80 172 L76 186 Q72 190 46 184 Q40 183 42 172 L45 157Z" Fill="#96533C" Stroke="#241A31" StrokeThickness="4"/>
+ <Path Data="M47 153 Q50 151 79 157 L80 167 Q73 176 46 166Z" Fill="#D48344" Stroke="#412238" StrokeThickness="3"/>
+ <Path Data="M59 166 L65 167 L64 175 L57 174Z" Fill="#FFD276" Stroke="#401C2F" StrokeThickness="2"/>
+ <Path Data="M85 156 L83 181 Q76 186 77 193 C80 203 102 201 102 193 Q104 200 122 196 Q132 190 121 180 L122 157" Fill="{StaticResource fur}" Stroke="#211930" StrokeThickness="4"/>
+ <Path Data="M102 193 L102 170" Stroke="#211930" StrokeThickness="3"/>
+ <Path Data="M86 194 L86 191 M94 194 L94 191 M111 193 L111 190 M119 192 L118 189" Stroke="#85769B" StrokeThickness="2.7"/>
+ <Path Data="M50 114 Q35 108 18 127 L5 129 L12 142 Q30 155 58 128 Z" Fill="{StaticResource scarf}" Stroke="#251B31" StrokeThickness="4"/>
+ <Path Data="M18 127 Q10 141 25 146 M23 139 Q36 135 45 123" Stroke="#FFDD7C" StrokeThickness="3"/>
+ <Path Data="M49 117 Q52 143 98 150 Q125 145 145 123 L137 110 Z" Fill="{StaticResource scarf}" Stroke="#241930" StrokeThickness="4"/>
+ <Path Data="M57 124 Q100 150 141 118" Stroke="#BFF3D5" StrokeThickness="3"/>
+ <Path Data="M94 141 L104 134 L114 141 L104 158Z" Fill="{StaticResource gold}" Stroke="#241A31" StrokeThickness="3"/>
+ <Path Data="M100 143 L104 139 L108 143 L104 150Z" Fill="#FFFFE0"/>
+ <Canvas x:Name="Face">
+ <Path Data="{StaticResource head}" Stroke="#FFF1CB" StrokeThickness="10" Fill="#FFF1CB"/>
+ <Path Data="{StaticResource head}" Fill="{StaticResource fur}" Stroke="#211930" StrokeThickness="5"/>
+ <Path Data="M45 58 Q36 36 40 22 Q54 26 73 47 Q54 49 45 58 M128 47 Q142 31 155 27 Q157 40 150 58 Q140 50 128 47" Fill="#CD8190" Stroke="#241C34" StrokeThickness="3.5"/>
+ <Path Data="M45 46 L47 38 Q51 39 59 48 L50 46 L47 51 M140 46 L151 37 L150 51 L145 48 L140 51" Fill="#FFB99D"/>
+ <Path Data="M37 80 Q37 61 63 52 M132 52 Q148 58 153 72 M84 47 Q93 45 100 46" Stroke="#8881A9" StrokeThickness="3"/>
+ <Path Data="M58 67 Q66 61 72 65 M126 65 Q133 62 138 68" Stroke="#BDB1CF" StrokeThickness="3.5"/>
+ <Path Data="M85 52 Q89 59 97 59 Q91 65 86 58Z" Fill="#EBC37B"/>
+ <Path Data="M103 49 L106 56 L112 58 L106 62 L103 69 L100 62 L94 59 L100 56Z" Fill="{StaticResource gold}"/>
+ <Path Data="M45 54 Q38 55 38 65 Q42 71 48 66 L51 56" Fill="Transparent" Stroke="#FFCE63" StrokeThickness="3.5"/>
+ <Path Data="M39 60 L42 65" Stroke="#FFFAAA" StrokeThickness="3"/>
+ <Canvas x:Name="Eyes" Width="194" Height="174" RenderTransformOrigin=".5,.5">
+  <Canvas.RenderTransform><ScaleTransform x:Name="Squint" ScaleY="1"/></Canvas.RenderTransform>
+  <Path Data="M51 87 C52 64 80 66 81 87 C83 114 48 111 51 87 M117 88 C118 65 146 67 146 88 C147 112 115 113 117 88" Fill="{StaticResource gold}" Stroke="#18152A" StrokeThickness="4"/>
+  <Path Data="M53 76 L48 74 L51 81 M143 78 L151 76 L146 84" Stroke="#18152A" StrokeThickness="3"/>
+  <Ellipse Canvas.Left="57" Canvas.Top="72" Width="21" Height="26" Fill="#1E172E"/>
+  <Ellipse Canvas.Left="120" Canvas.Top="72" Width="21" Height="26" Fill="#1E172E"/>
+  <Path Data="M56 94 Q63 103 74 98 M123 98 Q134 104 142 95" Stroke="#FFF196" StrokeThickness="3"/>
+  <Ellipse Canvas.Left="57" Canvas.Top="75" Width="8.8" Height="9.6" Fill="#FFFDF1"/>
+  <Ellipse Canvas.Left="121" Canvas.Top="75" Width="8.8" Height="9.6" Fill="#FFFDF1"/>
+  <Path Data="M73 90 L73 90.5 M137 90 L137 90.5" Stroke="#FDF3CB" StrokeThickness="4.5"/>
+ </Canvas>
+ <Path Data="M43 105 L51 105 M146 105 L154 105" Stroke="#D98D8B" StrokeThickness="5"/>
+ <Path Data="M37 98 L22 94 M39 106 L24 111 M159 98 L174 95 M157 107 L172 112" Stroke="#231930" StrokeThickness="2.7"/>
+ <Path Data="M95 96 Q98 94 102 96 Q100 101 98 101 Q96 100 95 96" Fill="#F4AB9F"/>
+ <Path Data="M91 104 Q95 109 98 102 Q103 109 107 104" Stroke="#F6DEBC" StrokeThickness="2.2"/>
+ <Path Data="M87 121 Q94 126 108 122" Stroke="#786589" StrokeThickness="3"/>
+ </Canvas>
+ <Canvas x:Name="Sparkles">
+  <Path Canvas.Left="184" Canvas.Top="49" Data="{StaticResource sp}" Fill="{StaticResource gold}" Stroke="#6E4135" StrokeThickness="1.7"/>
+  <Path Canvas.Left="204" Canvas.Top="33" Data="{StaticResource sp}" Fill="#FCDF85">
+   <Path.RenderTransform><ScaleTransform ScaleX=".52" ScaleY=".52"/></Path.RenderTransform>
+  </Path>
+  <Path Canvas.Left="14" Canvas.Top="70" Data="{StaticResource sp}" Fill="#F9C960">
+   <Path.RenderTransform><ScaleTransform ScaleX=".65" ScaleY=".65"/></Path.RenderTransform>
+  </Path>
+ </Canvas>
+</Canvas>

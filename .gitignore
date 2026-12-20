@@ -1,0 +1,26 @@
+# Build products, local settings and private data
+/.ai/
+/AGENTS.md
+**/journal.txt
+**/auth.json
+**/config.toml
+**/.codex/
+*.db
+*.sqlite*
+*.jsonl
+*.pem
+*.key
+*.dmp
+/artifacts/
+/runtime/
+/Campfire.exe
+/tests/*.exe
+*.pdb
+*.user
+*.zip
+/.vs/
+/.env
+/.env.*
+/private/
+*.log
+*.wav
