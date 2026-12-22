@@ -45,7 +45,85 @@ namespace Campfire {
     readonly DispatcherTimer fade=new DispatcherTimer{Interval=TimeSpan.FromSeconds(17)};
     readonly ContextMenu popup=new ContextMenu{FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=14};
     MenuItem switchMode,autoMic,hotKey,motion,pin,budget,allowNotes,keepReserve;
-    MenuItem journalMenu;
+    MenuItem journalMenu,watchParty,sendParty,history;
+    BattleWindow battleWindow;
+    readonly DispatcherTimer observer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
+    LocalFeed feed;
+    readonly Pulse pulse=new Pulse();
+    readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
+    MenuItem speak,mute,stats,outcome;
+    Astra aside;
+    double quietUntil;
+    bool Occupied(){
+      return closed||!IsEnabled||busy||ear.Active||partyTimer.IsEnabled||popup.IsOpen||battleWindow!=null
+        ||bubble.Visibility==Visibility.Visible||input.Text.Length!=0||clock.Elapsed.TotalSeconds<quietUntil;
+    }
+    void Silence(){
+      if(aside!=null){outcome.Header="已停止，已处理的请求可能消耗额度";aside.Dispose();aside=null;}
+    }
+    async void Speak(Party state,double start){
+      var client=new Astra{Reserve=15};
+      aside=client;
+      Func<bool> current=delegate{
+        if(client!=aside||!live||!speak.IsChecked||mute.IsChecked||Occupied()||clock.Elapsed.TotalSeconds-start>35)return false;
+        var fresh=Party.Read(partyPath);
+        return fresh.Key==state.Key&&fresh.Fighting==state.Fighting;
+      };
+      outcome.Header="正在核对订阅与额度";
+      try{
+        string reply=await client.Reply(Pulse.Prompt(state.Fighting),"",null,current);
+        if(current()){
+          ShowText(reply,false);
+          outcome.Header="已显示一次主动回应";
+        }else if(client==aside)outcome.Header="时机已过，已收起";
+      }catch(Notice e){if(client==aside)outcome.Header=e.Message;}
+      catch(Exception){if(client==aside)outcome.Header="主动回应不可用，已跳过";}
+      finally{if(aside==client)aside=null;client.Dispose();}
+    }
+    void SetupPulse(){
+      var menu=Item("主动发言与本机统计",delegate{});
+      stats=new MenuItem{IsEnabled=false};
+      outcome=new MenuItem{IsEnabled=false,Header="尚未尝试"};
+      speak=new MenuItem{IsCheckable=true,Header="本次开启 Astra 主动发言…"};
+      mute=new MenuItem{IsCheckable=true,Header="静音主动发言"};
+      var frequency=new MenuItem{IsCheckable=true,Header="更频繁（3 分钟 / 每小时最多 6 次）"};
+      menu.Items.Add(stats);menu.Items.Add(outcome);menu.Items.Add(speak);menu.Items.Add(mute);menu.Items.Add(frequency);
+      menu.SubmenuOpened+=delegate{
+        stats.Header=pulse.Stats(clock.Elapsed.TotalSeconds);
+        speak.IsEnabled=live;
+        speak.Header=live?"本次开启 Astra 主动发言…":"先切换至 Astra 才能开启";
+      };
+      frequency.Click+=delegate{pulse.Frequent=frequency.IsChecked;};
+      mute.Click+=delegate{if(mute.IsChecked)Silence();};
+      speak.Click+=delegate{
+        if(!speak.IsChecked){Silence();return;}
+        speak.IsChecked=false;
+        if(live&&MessageBox.Show(this,"进战或脱战时，自动将对应提示发给 GPT-6.3 Astra，消耗 Codex 订阅额度。每次独立对话，不附日志、便笺或聊天。保留 15% 额度。默认间隔 10 分钟，每小时最多 3 次，可调整频率。收起气泡后才会触发。开启吗？",
+          "主动发言",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+          speak.IsChecked=true;
+      };
+    }
+    async void Observe(){
+      var state=Party.Read(partyPath);
+      double now=clock.Elapsed.TotalSeconds;
+      if(pulse.Observe(now,state.Session,state.Key,state.Fighting)
+          &&pulse.Take(now,live&&speak.IsChecked,mute.IsChecked,Occupied()||aside!=null))
+        Speak(state,now);
+      var local=feed;
+      if(local==null||local.Busy)return;
+      if(state.Key==null){local.Status="等待新版模组的完整状态";return;}
+      local.Busy=true;
+      var result=await GameLog.Capture(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(partyPath)));
+      local.Busy=false;
+      if(closed||local!=feed)return;
+      var after=Party.Read(partyPath);
+      if(state.Session!=after.Session||after.Key==null){local.Reset();return;}
+      if(!result.Success){local.Status=result.Caption+" · "+result.Body;return;}
+      local.Add(after.Session,after.Key,after.Fighting,DateTime.UtcNow,
+        result.Body.Split(new[]{Environment.NewLine},StringSplitOptions.RemoveEmptyEntries));
+      local.Status+=" · "+result.Caption;
+    }
+    readonly DispatcherTimer partyTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
     MenuItem offlineVoice,manualVoice,fixNames;
     readonly DispatcherTimer waitTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
     readonly System.Diagnostics.Stopwatch elapsed=new System.Diagnostics.Stopwatch();
@@ -57,7 +135,9 @@ namespace Campfire {
     Point origin;
     IntPtr hwnd;
     string beforeSpeech;
-    public Companion(){
+    readonly string partyPath;
+    public Companion(string path=null){
+      partyPath=path??Party.FileName;
       Title="篝火 · 桌面旅伴"; WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.NoResize;
       AllowsTransparency=true; Background=Brushes.Transparent; Topmost=true; ShowActivated=false;
       Width=art.Root.Width; Height=art.Root.Height; Content=art.Root;
@@ -113,6 +193,19 @@ namespace Campfire {
       budget=Item("查看本轮用量",UsageInfo);
       keepReserve=Item("为其他任务预留 15% 额度",delegate{},true,true);
       popup.Items.Add(new Separator());
+      watchParty=Item("查看队伍（只读）",WatchParty);
+      SetupPulse();
+      observer.Tick+=delegate{Observe();};
+      observer.Start();
+      MenuItem increment=null;
+      increment=Item("增量读取原文（仅本机）",delegate{
+        feed=increment.IsChecked?new LocalFeed():null;
+        if(battleWindow!=null){battleWindow.Feed=feed;battleWindow.Reload();}
+      },true);
+      history=Item("最近一战 · 本机记录…",OpenBattle);
+      sendParty=Item("附上队伍状态发送这句话…",SendParty);
+      partyTimer.Tick+=delegate{RefreshParty();};
+      popup.Items.Add(new Separator());
       offlineVoice=Item("SenseVoice 本地中文听写",delegate{
         ear.UseLocal=offlineVoice.IsChecked;UpdateControls();Edit(false);
         SetNotice(ear.UseLocal?"已选 SenseVoice · 本机识别":"已选 Windows 听写");
@@ -134,7 +227,7 @@ namespace Campfire {
       };
       Loaded+=delegate{art.Animate(motion.IsChecked);ScheduleHide();};
       Closed+=delegate{
-        closed=true; fade.Stop();waitTimer.Stop();ear.Dispose();Disconnect();if(notes!=null)notes.Dispose();if(hotKey.IsChecked) UnregisterHotKey(hwnd,Hot);
+        closed=true; observer.Stop(); fade.Stop();partyTimer.Stop();waitTimer.Stop();ear.Dispose();Disconnect();if(notes!=null)notes.Dispose();if(hotKey.IsChecked) UnregisterHotKey(hwnd,Hot);
       };
       UpdateControls();
     }
@@ -156,7 +249,7 @@ namespace Campfire {
       try{
         notes=new Signals(delegate(string content){
           Dispatcher.BeginInvoke(new Action(delegate {
-            if(closed||notes==null||busy||ear.Active||editor.Visibility==Visibility.Visible) return;
+            if(closed||notes==null||busy||ear.Active||partyTimer.IsEnabled||editor.Visibility==Visibility.Visible) return;
             ShowText("〔本机〕"+content,false);
           }));
         });
@@ -164,6 +257,38 @@ namespace Campfire {
       }catch{
         allowNotes.IsChecked=false;ShowText("暂时无法接收本机气泡。",false);
       }
+    }
+    void OpenBattle(){
+      if(battleWindow!=null){battleWindow.Activate();return;}
+      var folder=System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(partyPath));
+      battleWindow=new BattleWindow(System.IO.Path.Combine(folder,"battle.json")){Owner=this};
+      battleWindow.Closed+=delegate{battleWindow=null;};
+      battleWindow.Feed=feed;battleWindow.Reload();battleWindow.Show();
+    }
+    void WatchParty(){
+      if(busy||ear.Active)return;
+      if(partyTimer.IsEnabled){Fold();return;}
+      fade.Stop();
+      editor.Visibility=Visibility.Collapsed;bubble.Visibility=Visibility.Visible;
+      scroll.ScrollToTop();partyTimer.Start();UpdateControls();RefreshParty();
+    }
+    void RefreshParty(){
+      if(partyTimer.IsEnabled)line.Text=Party.Read(partyPath).Display;
+    }
+    void LeaveParty(){
+      if(!partyTimer.IsEnabled)return;
+      partyTimer.Stop();line.Text="已收起队伍状态。";UpdateControls();
+    }
+    void SendParty(){
+      if(!live||busy||ear.Active)return;
+      Edit(false);
+      if(String.IsNullOrWhiteSpace(input.Text)){SetNotice("先输入一句话，再从菜单附上队伍状态。");return;}
+      var party=Party.Read(partyPath);
+      if(party.Summary==null){ShowText("无法附上队伍状态。请先点「查看队伍（只读）」检查连接。",true);SetNotice("状态不可用，未发送。");return;}
+      string prompt="仅这一次，将下列状态和输入框里的话一起发给 Astra，消耗订阅额度。"+
+        (journalText.Length>0&&server==null?"本次还将附上已选便笺。":"")+"\n\n"+party.Summary+"\n\n确认发送吗？";
+      if(MessageBox.Show(this,prompt,"附上队伍状态",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+        Send(party.Summary);
     }
     void ToggleKey(){
       if(hotKey.IsChecked){
@@ -214,7 +339,10 @@ namespace Campfire {
     }
     void UpdateControls(){
       bool ready=!busy&&!ear.Active;
-      title.Text=live?"Astra":"篝火";mode.Content=live?"6.3 · 订阅":"本地试玩";
+      title.Text=partyTimer.IsEnabled?"队伍 · 只读":live?"Astra":"篝火";mode.Content=live?"6.3 · 订阅":"本地试玩";
+      watchParty.Header=partyTimer.IsEnabled?"收起队伍":"查看队伍（只读）";
+      watchParty.IsEnabled=ready;sendParty.IsEnabled=ready&&live;
+      history.IsEnabled=ready;
       switchMode.Header=live?"断开 Astra，回到本地试玩":"使用 GPT-6.3 Astra…";
       example.Content=ear.Active?"取消":live?"看用量":"换一句";send.Content=busy?"停止":live?"发送":"试玩";
       micLabel.Text=ear.CanFinish?"完成":ear.Active?"请稍候":"听写";
@@ -230,18 +358,23 @@ namespace Campfire {
     }
     void ScheduleHide(){
       fade.Stop();
-      if(editor.Visibility!=Visibility.Visible&&!pin.IsChecked&&!ear.Active&&!busy)fade.Start();
+      if(!partyTimer.IsEnabled&&editor.Visibility!=Visibility.Visible&&!pin.IsChecked&&!ear.Active&&!busy)fade.Start();
     }
     void ShowText(string s,bool edit){
+      LeaveParty();
       line.Text=s;scroll.ScrollToTop();bubble.Visibility=Visibility.Visible;
       editor.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
       ScheduleHide();
     }
     void Fold(){
+      quietUntil=clock.Elapsed.TotalSeconds+30;
+      LeaveParty();
       if(ear.Active) CancelMic();
       fade.Stop();editor.Visibility=Visibility.Collapsed;bubble.Visibility=Visibility.Collapsed;
     }
     void Edit(bool focus){
+      Silence();
+      LeaveParty();
       fade.Stop();bubble.Visibility=Visibility.Visible;editor.Visibility=Visibility.Visible;
       if(focus&&!busy&&!ear.Active){Activate();input.Focus();input.CaretIndex=input.Text.Length;}
     }
@@ -250,7 +383,7 @@ namespace Campfire {
       if(!live) {
         var consent=MessageBox.Show(this,
         "发送时将使用已登录的 Codex 订阅和 GPT-6.3 Astra。输入的文字会联网处理，消耗共享额度。不会发送麦克风录音。"+
-        "\n\n这是独立的临时对话，不会读取当前聊天或游戏。切换回本地或退出会结束它。仅在你选择发送后请求回复。"+
+        "\n\n这是独立的临时对话，不会读取当前聊天。只有单独确认才附上队伍状态。切换回本地或退出会结束它。主动发言默认关闭，需另行开启。"+
         "\n\n切换到 Astra 吗？","从本地试玩切换到 Astra",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No);
         if(consent!=MessageBoxResult.Yes)return;
       }
@@ -279,26 +412,26 @@ namespace Campfire {
       UpdateControls();
     }
     void CancelMic(){ear.Dispose();input.Text=beforeSpeech;UpdateControls();SetNotice("听写已取消，麦克风已关闭。");}
-    void Disconnect(){waitTimer.Stop();elapsed.Stop();journalText="";var old=server;server=null;if(old!=null)old.Dispose();}
+    void Disconnect(){speak.IsChecked=false;Silence();waitTimer.Stop();elapsed.Stop();journalText="";var old=server;server=null;if(old!=null)old.Dispose();}
     void StopReply(){
       Disconnect();busy=false;UpdateControls();
       ShowText("已停止，临时会话已结束。",true);SetNotice("输入已保留，已处理的内容可能计入额度。");
     }
-    async void Send(){
+    async void Send(string party=null){
       if(busy||ear.Active||closed)return;
       var text=input.Text.Trim();
       if(text.Length==0||text.Length>360){SetNotice("请输入 1 至 360 个字。");return;}
       if(!live) {
         ShowText(Local.Reply(text,++index),true);input.Clear();SetNotice(DefaultNotice());input.Focus();return;
       }
-      if(server==null)server=new Astra();
+      if(server==null)server=new Astra{PartyPath=partyPath};
       server.Reserve=keepReserve.IsChecked?15:0;
       var current=server;busy=true; UpdateControls();
       SetNotice("连接中 · 可以点停止结束本次会话");
       elapsed.Restart();waitTimer.Start();
       ShowText("正在连接 Codex…",true);
       try{
-        var answer=await current.Reply(text,journalText);
+        var answer=await current.Reply(text,journalText,party);
         if(closed||server!=current)return;
         waitTimer.Stop();elapsed.Stop();
         input.Clear();SetNotice("耗时 "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" 秒 · "+current.Remaining);

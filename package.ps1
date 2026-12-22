@@ -9,12 +9,16 @@ $items = @(
     'src/Artwork.cs','src/Astra.cs','src/Camp.xaml','src/Campfire.ico','src/Companion.cs',
     'src/Familiar.xaml','src/Journal.cs','src/Listen.cs','src/Signals.cs',
     'tests/Check.cs','tests/Live.cs','tests/Probe.cs','tests/Render.cs','tests/Render.ps1',
-    'tests/Run.ps1','tests/Speech.cs'
+    'tests/Run.ps1','tests/Speech.cs',
+    'build-mod.ps1','src/Pulse.cs','src/Party.cs','src/BattleLog.cs','tests/Observer.lua','docs/安装只读Mod.md',
+    'mod/Mods/CampfireObserver/meta.lsx','mod/Mods/CampfireObserver/ScriptExtender/Config.json',
+    'mod/Mods/CampfireObserver/ScriptExtender/Lua/BootstrapServer.lua',
+    'mod/Mods/CampfireObserver/ScriptExtender/Lua/BootstrapClient.lua','src/GameLog.cs','tests/GameLog.lua'
 )
 $root = $PSScriptRoot
 $dest = Join-Path $root 'artifacts'
 [void][IO.Directory]::CreateDirectory($dest)
-$name = 'Campfire-v0.3-source-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.zip'
+$name = 'Campfire-v0.4.3-preview-source-' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff') + '.zip'
 $out = Join-Path $dest $name
 foreach ($entry in $items) {
     $file = Get-Item -LiteralPath (Join-Path $root $entry) -Force

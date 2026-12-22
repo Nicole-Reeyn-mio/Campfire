@@ -1,0 +1,5 @@
+{
+  "RequiredVersion": 33,
+  "ModTable": "CampfireObserver",
+  "FeatureFlags": ["Lua"]
+}

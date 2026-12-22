@@ -18,6 +18,7 @@
 *.pdb
 *.user
 *.zip
+*.pak
 /.vs/
 /.env
 /.env.*
