@@ -8,9 +8,10 @@ try {
     if (Test-Path -LiteralPath 'src\Campfire.ico') { $flags += '/win32icon:src\Campfire.ico' }
     $target = 'Campfire.exe'
     if ($TestBuild) {
+        $flags += '/define:OFFLINE_CHECKS'
         [void][IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'artifacts\tests'))
         $target = 'artifacts\tests\Campfire.exe'
     }
-    & (Join-Path $fx 'csc.exe') @flags @refs "/out:$target" src\*.cs
+    & (Join-Path $fx 'csc.exe') @flags @refs '/resource:src\Adventure.xaml,Adventure' '/resource:src\Sight.xaml,Sight' '/resource:src\Practice.xaml,Practice' '/resource:src\Survey.xaml,Survey' '/resource:src\Guide.xaml,Guide' '/resource:src\Journey.xaml,Journey' '/resource:src\Company.xaml,Company' '/resource:src\WalkReplay.xaml,WalkReplay' '/resource:src\WalkSamples.txt,WalkSamples' "/out:$target" src\*.cs
     if ($LASTEXITCODE -ne 0) { throw 'Compilation failed.' }
 } finally { Pop-Location }

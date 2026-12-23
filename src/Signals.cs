@@ -11,7 +11,18 @@ namespace Campfire {
   sealed class Signals : IDisposable {
     const int Limit=120;
     const int Bytes=1024;
+#if OFFLINE_CHECKS
+    // Test listeners and their --bubble child must never share a channel with a running pet.
+    static readonly string Tag=TestTag();
+    static string TestTag(){
+      Guid value;
+      if(!Guid.TryParseExact(Environment.GetEnvironmentVariable("CAMPFIRE_TEST_CHANNEL"),"N",out value))
+        value=Guid.NewGuid();
+      return @"Local\Campfire_Test_"+value.ToString("N");
+    }
+#else
     static string Tag {get{using(var id=WindowsIdentity.GetCurrent()) return @"Local\Campfire_6f2a_"+id.User.Value;}}
+#endif
     MemoryMappedFile slot;
     EventWaitHandle bell;
     RegisteredWaitHandle registration;

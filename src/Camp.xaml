@@ -31,6 +31,7 @@
        <Path Data="M9 0 Q10 7 17 10 Q10 11 9 20 Q7 12 1 10 Q7 8 9 0Z" Fill="#E9A532" Stroke="#B15B25" StrokeThickness="1" VerticalAlignment="Center"/>
        <TextBlock Name="Title" Text="篝火" VerticalAlignment="Center" FontWeight="Bold" FontSize="14" Foreground="#85462F" Margin="5,0,7,0"/>
        <Button Name="Mode" Height="22" Padding="7,0" Background="#F6E7C6" FontSize="11" Content="本地试玩" ToolTip="切换本地试玩与 Astra"/>
+       <Button Name="Company" Height="22" Padding="7,0" Margin="4,0,0,0" Background="#DFEDE0" Foreground="#17594B" FontSize="11" Content="轻声陪伴" ToolTip="切换陪伴模式，比较两种语气和频率"/>
       </StackPanel>
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
        <Button x:Name="Menu" ToolTip="更多选项" Width="30" Padding="0">
@@ -41,7 +42,15 @@
        </Button>
       </StackPanel>
      </Grid>
-     <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" MaxHeight="112">
+     <ScrollViewer Name="Scroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+      <ScrollViewer.Style>
+       <Style TargetType="ScrollViewer">
+        <Setter Property="MaxHeight" Value="112"/>
+        <Style.Triggers>
+         <DataTrigger Binding="{Binding Visibility, ElementName=Editor}" Value="Visible"><Setter Property="MaxHeight" Value="77"/></DataTrigger>
+        </Style.Triggers>
+       </Style>
+      </ScrollViewer.Style>
       <TextBlock x:Name="Line" TextWrapping="Wrap" Foreground="#332236" FontSize="16" LineHeight="25" LineStackingStrategy="BlockLineHeight" Margin="1,0,0,1" Text="你去正门拖住他们，我走后门。&#10;要是谈崩了，记得往我这边跑。"/>
      </ScrollViewer>
      <StackPanel x:Name="Editor" Visibility="Collapsed" Margin="0,9,0,0">
@@ -60,6 +69,7 @@
          </StackPanel>
         </Button>
         <Button Name="Example" Content="换一句" Margin="3,0,0,0"/>
+        <Button Name="Topic" Content="找话聊" Margin="3,0,0,0" Padding="8,0" Background="#E1EEDF" Foreground="#205C50"/>
        </StackPanel>
        <Button Name="Send" Content="试玩" Padding="16,0" Background="#226960" Foreground="White" HorizontalAlignment="Right"/>
       </Grid>
@@ -79,4 +89,22 @@
    <Viewbox.RenderTransform><TranslateTransform/></Viewbox.RenderTransform>
   </Viewbox>
  </Grid>
+ <StackPanel Width="151" Margin="0,0,5,156" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+ <Button Name="TryBadge" Visibility="Collapsed" HorizontalAlignment="Center" Height="28" Padding="11,0" Margin="0,0,0,4"
+  Background="#FFDF90" Foreground="#48243A" FontWeight="Bold" Content="✦ 演练回应" ToolTip="点开回看本机演练，右键结束演练">
+  <Button.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="2" Color="#281327" Opacity=".6"/></Button.Effect>
+ </Button>
+ <Button Name="SightBadge" Visibility="Collapsed" HorizontalAlignment="Center" Height="28" Padding="11,0" Margin="0,0,0,4"
+  Background="#1E544C" Foreground="#FFF9E9" FontWeight="Bold" Content="本机观察中" ToolTip="点开独立视角，右键停止本机观察">
+  <Button.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="2" Color="#281327" Opacity=".5"/></Button.Effect>
+ </Button>
+ <TextBlock Name="AsideProgress" Visibility="Collapsed" IsHitTestVisible="False"
+  HorizontalAlignment="Center" Background="#48243A" Foreground="#FFFAEA" Padding="9,4"
+  FontSize="13" FontWeight="Bold" Margin="0,0,0,4"/>
+ <Button Name="AsideBadge" Visibility="Collapsed" HorizontalAlignment="Center"
+  Height="28" Padding="11,0" Background="#FFDF90" Foreground="#48243A"
+  FontWeight="Bold" Content="✦ 新回应" ToolTip="点开查看最近一次主动回应，不会再次发送">
+  <Button.Effect><DropShadowEffect BlurRadius="6" ShadowDepth="2" Color="#281327" Opacity=".6"/></Button.Effect>
+ </Button>
+ </StackPanel>
 </Grid>

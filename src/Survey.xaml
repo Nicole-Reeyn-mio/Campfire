@@ -1,0 +1,85 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Background="#FFF9EB"
+ TextElement.FontFamily="Microsoft YaHei UI, Microsoft YaHei" TextElement.Foreground="#432D38"
+ TextElement.FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True">
+ <Grid.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="#573B34"/>
+   <Setter Property="Background" Value="#F5E6CC"/>
+   <Setter Property="Padding" Value="18,10"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Surface" CornerRadius="9" Padding="{TemplateBinding Padding}" Background="{TemplateBinding Background}">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".84"/></Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".66"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".52"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style TargetType="TextBlock">
+   <Setter Property="TextWrapping" Value="Wrap"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="Border">
+   <Setter Property="Padding" Value="16,13"/><Setter Property="CornerRadius" Value="12"/>
+   <Setter Property="Background" Value="#FFFEF8"/><Setter Property="BorderThickness" Value="1"/>
+   <Setter Property="BorderBrush" Value="#E8D7B8"/>
+  </Style>
+ </Grid.Resources>
+ <Grid Margin="24,20,24,19">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel LastChildFill="False">
+   <Border DockPanel.Dock="Right" Background="#D9EDE2" BorderThickness="0" Padding="12,6">
+    <TextBlock Text="单人游戏  ·  只读" Foreground="#1F5C50" FontSize="13"/>
+   </Border>
+   <TextBlock Text="核对一次行动" FontWeight="Bold" FontSize="22"/>
+   <TextBlock Name="Seat" Foreground="#72503B" FontSize="13" Margin="12,0,0,0"/>
+  </DockPanel>
+  <TextBlock Name="Instruction" Grid.Row="1" Margin="0,13,0,13" Foreground="#684939" LineHeight="22"
+   Text="开始后会清空这段视角，停止原有观察。切回游戏并选中这位队员即可。核对最长两分钟，随时能停，不用专门开战。"/>
+  <Border Grid.Row="2" Padding="14,11" Background="#205850" BorderThickness="0">
+   <DockPanel>
+    <TextBlock Name="Clock" DockPanel.Dock="Right" Text="02:00" Foreground="#FFEBC4" FontSize="17" FontWeight="Bold" Margin="10,0,0,0"/>
+    <TextBlock Name="State" Text="还没有开始" Foreground="#FFFBEE" LineHeight="21"/>
+   </DockPanel>
+  </Border>
+  <Border Name="WalkCard" Grid.Row="3" Margin="0,12,0,0">
+   <StackPanel VerticalAlignment="Center">
+    <DockPanel>
+     <TextBlock Name="WalkLabel" DockPanel.Dock="Right" FontSize="13" Foreground="#1B6253" FontWeight="SemiBold" Text="等待"/>
+     <TextBlock FontSize="16" FontWeight="Bold" Text="短距离位移"/>
+    </DockPanel>
+    <TextBlock Name="Walk" Text="让队员走一两米，停稳。只比较位置，无法判断路线或移动原因。"
+     Foreground="#624838" Margin="0,7,0,0" LineHeight="22"/>
+   </StackPanel>
+  </Border>
+  <Border Name="AttackCard" Grid.Row="4" Margin="0,12,0,0">
+   <StackPanel VerticalAlignment="Center">
+    <DockPanel>
+     <TextBlock Name="AttackLabel" DockPanel.Dock="Right" FontSize="13" Foreground="#1B6253" FontWeight="SemiBold" Text="可跳过"/>
+     <TextBlock FontSize="16" FontWeight="Bold" Text="主手普通攻击"/>
+    </DockPanel>
+    <TextBlock Name="Attack" Text="若正好遇到战斗，只核对该队员自己回合内，对 1.5 米内可见敌人的一次主手普通攻击。"
+     Foreground="#624838" Margin="0,7,0,0" LineHeight="22"/>
+   </StackPanel>
+  </Border>
+  <TextBlock Name="Privacy" Grid.Row="5" Foreground="#76543D" FontSize="13" Margin="1,12,1,13" LineHeight="20"
+    Text="不接管角色，不向模型发送，也不写入手记。前后数值只代表采样，无法确定消耗归属。"/>
+  <DockPanel LastChildFill="False" Grid.Row="6">
+   <Button Name="Begin" DockPanel.Dock="Right" Background="#176957" Foreground="White" Content="开始核对" Margin="10,0,0,0"/>
+   <Button Name="Fold" DockPanel.Dock="Right" Background="#176957" Foreground="White" Content="收起到黑猫" Margin="10,0,0,0"
+    Visibility="Collapsed" ToolTip="继续本机核对，点黑猫上方的提示可回看，右键提示可停止。原有聊天和主动发言设置不变。"/>
+   <Button Name="Cancel" DockPanel.Dock="Right" Content="返回"/>
+  </DockPanel>
+ </Grid>
+</Grid>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using System.Threading.Tasks;
@@ -8,20 +9,41 @@ using Obj = System.Collections.Generic.Dictionary<string,object>;
 namespace Campfire {
   // Compare adjacent snapshots by the longest suffix/prefix overlap, preserving repeats.
   internal sealed class LocalFeed {
-    readonly System.Collections.Generic.Queue<Tuple<DateTime,string>> pending=new System.Collections.Generic.Queue<Tuple<DateTime,string>>();
+    readonly Queue<Tuple<DateTime,string>> pending=new Queue<Tuple<DateTime,string>>();
     string[] prior;
     string session,key;
     DateTime until;
     bool fighting;
-    readonly System.Collections.Generic.Queue<string> lines=new System.Collections.Generic.Queue<string>();
+    readonly Queue<string> lines=new Queue<string>();
     internal bool Busy;
+    // The original line belongs to the bounded feed, never the draft or saved entry.
+    readonly List<Tuple<Exploration,string>> clues=new List<Tuple<Exploration,string>>();
+    string page;
+    long scanned,matched;
+    internal string Summary(string branch){
+      if(branch==null||branch!=page)return "等待本次载入的原文";
+      return "探索日志 "+scanned+" 行  ·  识别 "+matched+" 条  ·  待核对 "+clues.Count+" 条";
+    }
+    internal int Count(string branch){return branch!=null&&branch==page?clues.Count:0;}
+    internal Exploration[] Clues(string branch){
+      return branch!=null&&branch==page?clues.ConvertAll(x=>x.Item1).ToArray():new Exploration[0];
+    }
+    internal string Original(string branch,Exploration clue){
+      if(branch==null||branch!=page)return null;
+      var item=clues.Find(x=>x.Item1==clue);
+      return item==null?null:item.Item2;
+    }
+    internal bool Contains(string branch,Exploration clue){return Original(branch,clue)!=null;}
+    internal void Forget(Exploration clue){clues.RemoveAll(x=>x.Item1==clue);}
+    internal void Interrupted(string reason){prior=null;Status=reason;}
     internal string Status="等待新版模组";
     internal void Reset(){
+      page=null;clues.Clear();scanned=matched=0;
       pending.Clear();prior=null;session=key=null;lines.Clear();fighting=false;until=DateTime.MinValue;
       Status="等待新版模组";
     }
-    internal void Add(string load,string id,bool active,DateTime now,string[] batch){
-      if(load!=session){Reset();session=load;}
+    internal void Add(string load,string id,bool active,DateTime now,string[] batch,string branch=null){
+      if(load!=session||branch!=page){Reset();session=load;page=branch;}
       bool changed=id!=key;
       while(pending.Count>0&&now-pending.Peek().Item1>TimeSpan.FromSeconds(8))pending.Dequeue();
       if(changed){
@@ -42,6 +64,15 @@ namespace Campfire {
       if(overlap==0)return;
       for(int i=overlap;i<batch.Length;i++){
         if(!active&&now>until){
+          if(page!=null&&page!=AdventureTrail.Offline){
+            scanned++;
+            var clue=Exploration.Parse(batch[i],now,i-overlap+1);
+            if(clue!=null){
+              matched++;
+              if(clues.Count==12)clues.RemoveAt(clues.Count-1);
+              clues.Insert(0,Tuple.Create(clue,batch[i]));
+            }
+          }
           if(pending.Count>=24)pending.Dequeue();
           pending.Enqueue(Tuple.Create(now,batch[i]));
         }else{

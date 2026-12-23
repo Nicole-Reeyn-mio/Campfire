@@ -2,6 +2,15 @@
 /.ai/
 /AGENTS.md
 **/journal.txt
+**/adventures-v*.json
+**/battle.json
+**/state.json
+**/game-log.json
+**/read-log.txt
+**/read-sight.txt
+**/stride.txt
+**/read-roam.txt
+**/sight.json
 **/auth.json
 **/config.toml
 **/.codex/

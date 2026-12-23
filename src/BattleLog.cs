@@ -11,11 +11,17 @@ using System.Web.Script.Serialization;
 using Obj = System.Collections.Generic.Dictionary<string,object>;
 
 namespace Campfire {
-  // History is deliberately separate from Party.Summary and all model input.
+  // Body and actor labels stay local. Facts is the only exportable projection.
   internal sealed class BattleLog {
     internal readonly string Caption, Body;
     internal readonly bool Valid;
     internal string Key;
+    internal BattleFacts Facts;
+    internal static BattleFacts ConfirmedFacts(string path,Party state){
+      if(state.Key==null||state.Fighting||state.Serial<=0)return null;
+      var log=Read(path);
+      return log.Key==state.Key?log.Facts:null;
+    }
     internal readonly List<string[]> Evidence=new List<string[]>();
     internal string Compare(string line){
       foreach(var pair in Evidence)
@@ -79,7 +85,10 @@ namespace Campfire {
           int amount=Number(row,"a",0,1000000);
           return group+who+" → "+target+"   "+amount+" 点"+Damage(Label(row,""))+"伤害";
         case "miss":return group+who+" → "+target+"   未命中";
-        case "status":if(Label(row,"")=="")return "";return group+who+" → "+target+"   状态「"+Label(row,"未知状态")+"」";
+        case "status":
+          string status=Label(row,"");
+          if(status==""||Regex.IsMatch(status,@"^%+\s*EMPTY$",RegexOptions.IgnoreCase))return "";
+          return group+who+" → "+target+"   状态「"+status+"」";
         case "use":case "fail":return who+" 使用「"+Label(row,"未识别物品")+"」"+(kind=="fail"?"失败":"成功");
         case "down":return who+" 倒地";
         case "up":return who+" 解除倒地";
@@ -171,10 +180,12 @@ namespace Campfire {
         var evidence=new List<string[]>();
         var positive=new HashSet<string>();
         var rounds=new HashSet<int>();
+        var facts=new BattleFacts{Partial=trimmed||(bool)data["limited"]};
         int round=-1,total=0,hits=0,deaths=0,ups=0,downs=0;
         foreach(Obj r in rows){
           string k=(string)r["kind"];
           if(r.ContainsKey("edge"))continue;
+          if(k=="gap")facts.Partial=true;
           if(k=="round")round=(int)r["a"];
           if(k=="death")deaths++;
           if(k=="up")ups++;
@@ -183,6 +194,8 @@ namespace Campfire {
           if(round>0&&(hit||k=="cast"||k=="aim"||k=="use"||k=="fail"||k=="miss"))rounds.Add(round);
           if(!hit)continue;
           hits++;total+=Number(r,"a",1,1000000);
+          facts.Peak=Math.Max(facts.Peak,(int)r["a"]);
+          if(r.ContainsKey("dst")&&Number(r,"dst",1,10128)<10000)facts.PartyDamage+=(int)r["a"];
           if(r.ContainsKey("link")&&r.ContainsKey("dst"))positive.Add(r["link"]+"/"+r["dst"]);
           string target=Actor(r,"dst",names).Split('（')[0],type=Damage(Label(r,""));
           if(target.Length>0&&target!="未知对象"&&type.Length>0)evidence.Add(new[]{target,r["a"].ToString(),type});
@@ -218,7 +231,16 @@ namespace Campfire {
         var log=new BattleLog(stamp.ToLocalTime().ToString("MM-dd HH:mm:ss")+" 更新   ·   "+result+(version==1?" · 基础记录":"")+
           "   ·   "+rows.Length+" 条",body.ToString().TrimEnd(),true);
         log.Evidence.AddRange(evidence);
-        if(data.ContainsKey("session"))log.Key=(string)data["session"]+"/"+(int)data["serial"];
+        if(data.ContainsKey("session")){
+          string load=Plain((string)data["session"],64);
+          if(load.Length==0||load.Contains("/"))throw new InvalidDataException();
+          log.Key=load+"/"+Number(data,"serial",1,Int32.MaxValue);
+          if(version==2&&last=="end"){
+            facts.Seconds=prior;facts.Rounds=rounds.Count;facts.Hits=hits;facts.Total=total;
+            facts.Deaths=deaths;facts.Downs=downs;facts.Recoveries=ups;
+            log.Facts=facts;
+          }
+        }
         return log;
       }catch(Exception){
         return new BattleLog("记录暂不可用","文件可能还在写入。请稍后刷新，或检查桌宠和 Mod 版本。");

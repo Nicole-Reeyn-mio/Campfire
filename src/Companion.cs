@@ -28,7 +28,7 @@ namespace Campfire {
       return Sample(i);
     }
   }
-  sealed class Companion:Window {
+  sealed partial class Companion:Window {
     [DllImport("user32.dll",SetLastError=true)]
     static extern bool RegisterHotKey(IntPtr handle,int id,uint mods,uint key);
     [DllImport("user32.dll")]
@@ -46,81 +46,247 @@ namespace Campfire {
     readonly ContextMenu popup=new ContextMenu{FontFamily=new FontFamily("Microsoft YaHei UI"),FontSize=14};
     MenuItem switchMode,autoMic,hotKey,motion,pin,budget,allowNotes,keepReserve;
     MenuItem journalMenu,watchParty,sendParty,history;
+    MenuItem adventureMenu,autoArchive;
+    readonly SightBinding sight=new SightBinding();
+    readonly Reminder reminder;
+    MenuItem sightMenu,stopSight,practiceMenu,journeyMenu;
+    readonly JourneyAccess journeys;
+    readonly Button sightBadge;
+    SightWindow sightWindow;
+    bool readingSight,practicing;
+    AdventureTrail trail;
+    bool readingAdventure;
     BattleWindow battleWindow;
     readonly DispatcherTimer observer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(2)};
     LocalFeed feed;
     readonly Pulse pulse=new Pulse();
-    readonly System.Diagnostics.Stopwatch clock=System.Diagnostics.Stopwatch.StartNew();
-    MenuItem speak,mute,stats,outcome;
+    readonly Func<double> seconds;
+    readonly Func<Astra> newAside;
+    MenuItem speak,mute,stats,entryStatus,exitStatus,replay,shareStats,exitOnly;
+    readonly Button asideBadge;
+    readonly TextBlock progress;
+    string lastAside;
+    bool pendingAside,showingAside;
     Astra aside;
+    bool reactingToEntry;
+    Action<string> reportAside;
     double quietUntil;
-    bool Occupied(){
-      return closed||!IsEnabled||busy||ear.Active||partyTimer.IsEnabled||popup.IsOpen||battleWindow!=null
-        ||bubble.Visibility==Visibility.Visible||input.Text.Length!=0||clock.Elapsed.TotalSeconds<quietUntil;
+    string HoldReason(){return Occupied(false);}
+    string Occupied(bool checkingMenu){
+      if(practicing)return "正在本机演练";
+      if(readingSight)return "正在核对独立视角";
+      if(sightWindow!=null&&sightWindow.OnJourney)return "旅伴正在探路";
+      if(closed||!IsEnabled)return "窗口忙碌";
+      if(readingAdventure)return "正在查看冒险记忆";
+      if(busy)return "正在对话";
+      if(ear.Active)return "正在听写";
+      if(partyTimer.IsEnabled)return "正在查看队伍";
+      if(!checkingMenu&&popup.IsOpen)return "菜单已展开";
+      if(battleWindow!=null)return "正在查看战斗回顾";
+      if(input.Text.Length!=0)return "有未发送的草稿";
+      if(bubble.Visibility==Visibility.Visible)return checkingMenu?"收起气泡 30 秒后再等时机":"气泡已展开";
+      double left=quietUntil-seconds();
+      if(left>0)return checkingMenu?"收起后还要等 "+Math.Ceiling(left)+" 秒":"收起气泡后 30 秒内";
+      return null;
     }
-    void Silence(){
-      if(aside!=null){outcome.Header="已停止，已处理的请求可能消耗额度";aside.Dispose();aside=null;}
+    internal string Readiness(){
+      if(!live)return "本地试玩 · 仅统计，先切换到 Astra";
+      if(!speak.IsChecked&&!wander.IsChecked)return "未开启 · 可在陪伴模式中勾选";
+      string scope=speak.IsChecked?(exitOnly.IsChecked?"脱战":"战斗")+(wander.IsChecked?"和探索":""):"探索";
+      if(mute.IsChecked)return scope+" · 已静音";
+      if(aside!=null)return scope+" · 正在等回应";
+      double now=seconds();
+      string reason=pulse.Reason(now,true,false,Occupied(true));
+      if(reason==null&&!speak.IsChecked&&now-lastWalk<180)
+        reason="探索间隔还剩 "+Math.Ceiling(180-now+lastWalk)+" 秒";
+      if(reason==null){
+        var state=Party.Read(partyPath);
+        if(state.Key==null)reason="等待完整的游戏状态";
+        else if(!speak.IsChecked&&!state.SupportsRoam)reason="等待 "+BuildInfo.RoamMod+" 只读 Mod";
+        else reason="收起菜单后等下个时机";
+      }
+      return scope+" · "+reason;
     }
-    async void Speak(Party state,double start){
-      var client=new Astra{Reserve=15};
+    void Silence(string reason){
+      if(aside==null)return;
+      reportAside(reason+"，已停止");
+      var old=aside;aside=null;reportAside=null;
+      exploring=false;walkStart=null;
+      progress.Visibility=Visibility.Collapsed;
+      old.Dispose();
+    }
+    void Opportunity(Party state,double now){
+      var row=state.Fighting?entryStatus:exitStatus;
+      string label=(state.Fighting?"进战":"脱战")+" "+DateTime.Now.ToString("HH:mm:ss")+" · ";
+      Action<string> report=message=>row.Header=label+message;
+      if(state.Fighting&&exitOnly.IsChecked){
+        report("仅统计，已选只在脱战时说");return;
+      }
+      // A real opportunity gets the original chat state and the usual quiet
+      // policy. The demo must neither hide an editor nor create a cooldown.
+      if(reminder.Showing&&live&&speak.IsChecked&&!mute.IsChecked)reminder.Stop();
+      if(!pulse.Take(now,live&&speak.IsChecked,mute.IsChecked,aside!=null?"上次回应尚未完成":HoldReason())){
+        report(pulse.Blocked);
+        return;
+      }
+      var client=newAside();
+      client.Reserve=pulse.Style.Reserve;
+      Speak(state,now,client,report);
+    }
+    string AsidePrompt(Party state){
+      if(!state.Fighting&&shareStats.IsChecked){
+        var folder=System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(partyPath));
+        var facts=BattleLog.ConfirmedFacts(System.IO.Path.Combine(folder,"battle.json"),state);
+        if(facts!=null&&!facts.Partial)
+          return "队伍刚脱离战斗。这里只知道这场战斗的匿名统计。挑一个值得在意的细节说一句旅伴的话，别报表，别猜身份、战果或剧情。\n"+facts.Summary();
+      }
+      return Pulse.Prompt(state.Fighting);
+    }
+    void Speak(Party state,double start,Astra client,Action<string> report){
+      React(state,start,client,report,AsidePrompt(state),false);
+    }
+    async void React(Party state,double start,Astra client,Action<string> report,string prompt,bool roaming){
+      reminder.Stop();
       aside=client;
-      Func<bool> current=delegate{
-        if(client!=aside||!live||!speak.IsChecked||mute.IsChecked||Occupied()||clock.Elapsed.TotalSeconds-start>35)return false;
+      exploring=roaming;walkStart=roaming?state:null;
+      reactingToEntry=state.Fighting;
+      reportAside=report;
+      progress.Text="正在核对额度…";
+      progress.Visibility=Visibility.Visible;
+      string blocked=null;
+      Func<bool> enabled=()=>client==aside&&live&&!mute.IsChecked&&(roaming?CanWander:speak.IsChecked);
+      Func<bool> allow=delegate{
+        if(!enabled())return false;
         var fresh=Party.Read(partyPath);
-        return fresh.Key==state.Key&&fresh.Fighting==state.Fighting;
+        if(roaming&&!watch.Current(state,fresh))blocked="探索状态变化或失效";
+        else if(fresh.Key!=state.Key||fresh.Fighting!=state.Fighting)blocked="战斗状态变化或失效";
+        else if(!roaming&&prompt!=Pulse.Prompt(state.Fighting)&&prompt!=AsidePrompt(fresh))blocked="统计或授权已变";
+        else if(seconds()-start>35)blocked="等待超过 35 秒";
+        else blocked=HoldReason();
+        if(blocked!=null)return false;
+        progress.Text="Astra 正在回应…";
+        report("正在等待回复");
+        return true;
       };
-      outcome.Header="正在核对订阅与额度";
+      report("正在核对订阅与额度");
       try{
-        string reply=await client.Reply(Pulse.Prompt(state.Fighting),"",null,current);
-        if(current()){
-          ShowText(reply,false);
-          outcome.Header="已显示一次主动回应";
-        }else if(client==aside)outcome.Header="时机已过，已收起";
-      }catch(Notice e){if(client==aside)outcome.Header=e.Message;}
-      catch(Exception){if(client==aside)outcome.Header="主动回应不可用，已跳过";}
-      finally{if(aside==client)aside=null;client.Dispose();}
+        string reply=await client.Reply(prompt,"",null,allow,null,pulse.Style);
+        if(!enabled())return;
+        var fresh=Party.Read(partyPath);
+        if(roaming&&!watch.Current(state,fresh)){report("探索状态变化或失效，未显示");return;}
+        if(fresh.Key!=state.Key||fresh.Fighting!=state.Fighting){
+          report("战斗状态变化或失效，未显示");return;
+        }
+        string reason=seconds()-start>35?"回复较迟":HoldReason();
+        if(reason==null){
+          DisplayAside(reply,state.Fighting);
+          report("已显示回应");
+        }else{
+          RememberAside(reply,state.Fighting);
+          showingAside=false;
+          asideBadge.Visibility=Visibility.Visible;
+          report(reason+"，可回看");
+        }
+      }catch(Notice e){if(client==aside)report(blocked==null?e.Message:blocked+"，未发送");}
+      catch(Exception){if(client==aside)report("主动回应不可用，已跳过");}
+      finally{
+        if(aside==client){aside=null;reportAside=null;exploring=false;walkStart=null;progress.Visibility=Visibility.Collapsed;}
+        client.Dispose();
+      }
     }
+    // A reply that arrives while the player is typing must not replace their chat.
+    void RememberAside(string reply,bool fighting){
+      lastAside=reply;
+      replay.Header="回看上次回应 · "+(exploring?"探索":fighting?"进战":"脱战")+" "+DateTime.Now.ToString("HH:mm");
+      replay.IsEnabled=true;
+      pendingAside=true;
+    }
+    void DisplayAside(string reply,bool fighting){
+      RememberAside(reply,fighting);
+      ShowText(reply,false,true);
+    }
+    void ReplayAside(){
+      if(lastAside==null||busy||ear.Active)return;
+      pendingAside=false;
+      ShowText(lastAside,true,true);
+    }
+    bool CanRehearse {get{return !closed&&!busy&&!ear.Active&&aside==null;}}
     void SetupPulse(){
       var menu=Item("主动发言与本机统计",delegate{});
+      var ready=new MenuItem{IsEnabled=false};
       stats=new MenuItem{IsEnabled=false};
-      outcome=new MenuItem{IsEnabled=false,Header="尚未尝试"};
+      entryStatus=new MenuItem{IsEnabled=false,Header="进战 · 尚未观察到"};
+      exitStatus=new MenuItem{IsEnabled=false,Header="脱战 · 尚未观察到"};
+      replay=new MenuItem{IsEnabled=false,Header="回看上次回应"};
+      replay.Click+=delegate{ReplayAside();};
+      asideBadge.Click+=delegate{ReplayAside();};
       speak=new MenuItem{IsCheckable=true,Header="本次开启 Astra 主动发言…"};
+      shareStats=new MenuItem{IsCheckable=true,Header="脱战时附上匿名统计…",IsEnabled=false};
+      exitOnly=new MenuItem{IsCheckable=true,Header="只在脱战时说"};
       mute=new MenuItem{IsCheckable=true,Header="静音主动发言"};
-      var frequency=new MenuItem{IsCheckable=true,Header="更频繁（3 分钟 / 每小时最多 6 次）"};
-      menu.Items.Add(stats);menu.Items.Add(outcome);menu.Items.Add(speak);menu.Items.Add(mute);menu.Items.Add(frequency);
+      frequency=new MenuItem{IsCheckable=true,Header="轻声时更频繁（3 分钟 / 每小时最多 6 次）"};
+      var practice=new MenuItem{Header="试一条气泡与提醒（仅本机）",
+        ToolTip="演练气泡 7 秒后收起，点黑猫上方的演练提醒可回看。无需游戏或订阅，不影响战斗计数。"};
+      practice.Click+=delegate{
+        if(CanRehearse)reminder.Start("呼，先歇会儿。等你准备好了，咱们再出发。");
+      };
+      menu.Items.Add(ready);menu.Items.Add(stats);menu.Items.Add(entryStatus);menu.Items.Add(exitStatus);
+      menu.Items.Add(replay);menu.Items.Add(practice);menu.Items.Add(speak);menu.Items.Add(exitOnly);
+      menu.Items.Add(shareStats);menu.Items.Add(mute);menu.Items.Add(frequency);
+      AddWanderMenu(menu);
       menu.SubmenuOpened+=delegate{
-        stats.Header=pulse.Stats(clock.Elapsed.TotalSeconds);
+        ready.Header=Readiness();
+        stats.Header=pulse.Stats(seconds());
+        replay.IsEnabled=lastAside!=null&&!busy&&!ear.Active;
+        practice.IsEnabled=CanRehearse;
         speak.IsEnabled=live;
-        speak.Header=live?"本次开启 Astra 主动发言…":"先切换至 Astra 才能开启";
+        shareStats.IsEnabled=live&&speak.IsChecked;
+        speak.Header=live?"本次开启 Astra 战斗回应…":"先切换至 Astra 才能开启";
+        RefreshWanderMenu();
       };
       frequency.Click+=delegate{pulse.Frequent=frequency.IsChecked;};
-      mute.Click+=delegate{if(mute.IsChecked)Silence();};
+      exitOnly.Click+=delegate{if(exitOnly.IsChecked&&reactingToEntry)Silence("仅在脱战时说");};
+      mute.Click+=delegate{if(mute.IsChecked){Silence("手动静音");StopWander();StopJourney();}};
+      shareStats.Click+=delegate{
+        if(!shareStats.IsChecked)return;
+        shareStats.IsChecked=false;
+        if(live&&speak.IsChecked&&MessageBox.Show(this,"本次运行中，遇到允许主动发言的脱战时机，将自动把本场匿名统计交给 Astra。包括时长、轮数、双方伤害次数与总量、单次最高伤害、队员所受伤害总量、倒地、解除倒地和死亡次数。\n\n不附姓名、日志原文、便笺或手记。不会增加请求次数，输入会多用少量订阅额度。统计不完整时仍只发脱战提示。开启吗？",
+          "脱战统计",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
+          shareStats.IsChecked=true;
+      };
       speak.Click+=delegate{
-        if(!speak.IsChecked){Silence();return;}
+        if(!speak.IsChecked){shareStats.IsChecked=false;if(!exploring)Silence("已关闭战斗回应");return;}
         speak.IsChecked=false;
-        if(live&&MessageBox.Show(this,"进战或脱战时，自动将对应提示发给 GPT-6.3 Astra，消耗 Codex 订阅额度。每次独立对话，不附日志、便笺或聊天。保留 15% 额度。默认间隔 10 分钟，每小时最多 3 次，可调整频率。收起气泡后才会触发。开启吗？",
+        if(live&&MessageBox.Show(this,"进战或脱战时，自动将对应提示发给 GPT-6.3 Astra，消耗 Codex 订阅额度。每次独立对话，不附日志、便笺或聊天。预留 "+pulse.Style.Reserve+"% 额度。"+pulse.Limits+"，与探索闲聊共用次数。收起气泡后才会触发。开启吗？",
           "主动发言",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes)
           speak.IsChecked=true;
       };
     }
     async void Observe(){
       var state=Party.Read(partyPath);
-      double now=clock.Elapsed.TotalSeconds;
-      if(pulse.Observe(now,state.Session,state.Key,state.Fighting)
-          &&pulse.Take(now,live&&speak.IsChecked,mute.IsChecked,Occupied()||aside!=null))
-        Speak(state,now);
+      if(trail!=null){
+        trail.Observe(state);
+        autoArchive.IsChecked=trail.Auto;
+      }
+      double now=seconds();
+      if(exploring&&state.Fighting)Silence("已经进战");
+      if(pulse.Observe(now,state.Session,state.Key,state.Fighting))Opportunity(state,now);
+      ObserveWander(state,now);
       var local=feed;
-      if(local==null||local.Busy)return;
-      if(state.Key==null){local.Status="等待新版模组的完整状态";return;}
+      if(local==null)return;
+      if(state.Key==null){local.Reset();local.Status="等待新版模组的完整状态";return;}
+      if(local.Busy)return;
+      string page=trail.Current;
       local.Busy=true;
       var result=await GameLog.Capture(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(partyPath)));
       local.Busy=false;
       if(closed||local!=feed)return;
       var after=Party.Read(partyPath);
-      if(state.Session!=after.Session||after.Key==null){local.Reset();return;}
-      if(!result.Success){local.Status=result.Caption+" · "+result.Body;return;}
+      trail.Sync(after);
+      if(state.Session!=after.Session||after.Key==null||page!=trail.Current||after.Serial<state.Serial){local.Reset();return;}
+      if(!result.Success){local.Interrupted(result.Caption+" · "+result.Body);return;}
       local.Add(after.Session,after.Key,after.Fighting,DateTime.UtcNow,
-        result.Body.Split(new[]{Environment.NewLine},StringSplitOptions.RemoveEmptyEntries));
+        result.Body.Split(new[]{Environment.NewLine},StringSplitOptions.RemoveEmptyEntries),page);
       local.Status+=" · "+result.Caption;
     }
     readonly DispatcherTimer partyTimer=new DispatcherTimer{Interval=TimeSpan.FromSeconds(1)};
@@ -136,15 +302,34 @@ namespace Campfire {
     IntPtr hwnd;
     string beforeSpeech;
     readonly string partyPath;
-    public Companion(string path=null){
+    public Companion(string path=null):this(path,null,()=>new Astra()){}
+    internal Companion(string path,Func<double> elapsedSeconds,Func<Astra> createAside){
+      var clock=System.Diagnostics.Stopwatch.StartNew();
+      seconds=elapsedSeconds??(()=>clock.Elapsed.TotalSeconds);
+      journeys=new JourneyAccess(()=>live&&CanRehearse&&!mute.IsChecked&&input.Text.Length==0&&!readingAdventure&&!practicing);
+      journeys.CanDiscuss=()=>CanRehearse&&input.Text.Length==0;
+      newAside=createAside;
       partyPath=path??Party.FileName;
-      Title="篝火 · 桌面旅伴"; WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.NoResize;
+      watch=new WanderWatch(partyPath);
+      Title="篝火 · 桌面旅伴 V"+BuildInfo.Version; WindowStyle=WindowStyle.None; ResizeMode=ResizeMode.NoResize;
       AllowsTransparency=true; Background=Brushes.Transparent; Topmost=true; ShowActivated=false;
       Width=art.Root.Width; Height=art.Root.Height; Content=art.Root;
       pet=art.Get<Grid>("Pet");bubble=art.Get<Grid>("Bubble");editor=art.Get<StackPanel>("Editor");
+      pet.ToolTip="篝火 V"+BuildInfo.Version+"  ·  "+pet.ToolTip;
+      asideBadge=art.Get<Button>("AsideBadge");
+      sightBadge=art.Get<Button>("SightBadge");
+      sightBadge.Click+=delegate{OpenSight();};
+      sightBadge.MouseRightButtonUp+=delegate(object sender,MouseButtonEventArgs e){e.Handled=true;StopSight();};
+      bool resumeFade=false;
+      reminder=new Reminder(art,delegate{resumeFade=fade.IsEnabled;fade.Stop();},
+        delegate{if(resumeFade&&!closed&&bubble.Visibility==Visibility.Visible)ScheduleHide();});
+      progress=art.Get<TextBlock>("AsideProgress");
       input=art.Get<TextBox>("Input");title=art.Get<TextBlock>("Title");line=art.Get<TextBlock>("Line");
       hint=art.Get<TextBlock>("Hint");micLabel=art.Get<TextBlock>("MicLabel");notice=art.Get<TextBlock>("Notice");
       mode=art.Get<Button>("Mode");send=art.Get<Button>("Send");mic=art.Get<Button>("Mic");
+      company=art.Get<Button>("Company");topic=art.Get<Button>("Topic");
+      company.Click+=delegate{OpenCompany();};
+      topic.Click+=delegate{OfferTopic();};
       example=art.Get<Button>("Example");scroll=art.Get<ScrollViewer>("Scroll");
       ear=new Listen(Dispatcher);
       ear.Status=delegate(string s){SetNotice(s);UpdateControls();};
@@ -154,9 +339,9 @@ namespace Campfire {
       art.Get<Button>("Menu").Click+=delegate{OpenMenu();};
       art.Get<Button>("Fold").Click+=delegate{Fold();};
       mode.Click+=delegate { ChangeMode(); };
-      input.TextChanged+=delegate { hint.Visibility=String.IsNullOrEmpty(input.Text)?Visibility.Visible:Visibility.Collapsed; };
+      input.TextChanged+=delegate { hint.Visibility=String.IsNullOrEmpty(input.Text)?Visibility.Visible:Visibility.Collapsed;RefreshTopic(); };
       PreviewKeyDown+=delegate(object sender,KeyEventArgs e) {
-        if(e.Key==Key.Escape){if(busy) StopReply();else if(ear.Active) CancelMic();else Fold();e.Handled=true;}
+        if(e.Key==Key.Escape){if(reminder.Showing)reminder.Stop();else if(busy) StopReply();else if(ear.Active) CancelMic();else Fold();e.Handled=true;}
       };
       input.KeyDown+=delegate(object sender,KeyEventArgs e){
         if(e.Key==Key.Return && !e.IsRepeat && !busy && !ear.Active){e.Handled=true;Send();}
@@ -166,9 +351,10 @@ namespace Campfire {
       example.Click+=delegate{
         if(ear.Active){CancelMic();return;}
         if(live) {UsageInfo();return;}
-        ShowText(Local.Sample(++index),true);
+        ShowText(pulse.Style.Lively?pulse.Style.LocalAnswer(pulse.Style.Topic(++index),index):Local.Sample(++index),true);
       };
       pet.MouseLeftButtonDown+=delegate(object sender,MouseButtonEventArgs e){
+        if(reminder.Showing)reminder.Stop();
         origin=PointToScreen(e.GetPosition(this));armed=true;dragged=false;pet.CaptureMouse();e.Handled=true;
       };
       pet.MouseMove+=delegate(object sender,MouseEventArgs e){
@@ -189,19 +375,32 @@ namespace Campfire {
       pet.MouseRightButtonUp+=delegate {OpenMenu();};
       line.MouseLeftButtonUp+=delegate{Edit(true);};
       switchMode=Item("使用 GPT-6.3 Astra…",ChangeMode);
+      companyMenu=Item("陪伴模式…",OpenCompany);
       journalMenu=Item("旅伴记忆…",EditJournal);
+      SetupAdventure();
       budget=Item("查看本轮用量",UsageInfo);
       keepReserve=Item("为其他任务预留 15% 额度",delegate{},true,true);
       popup.Items.Add(new Separator());
       watchParty=Item("查看队伍（只读）",WatchParty);
+      sightMenu=Item("独立视角与本机演练…",OpenSight);
+      sightMenu.ToolTip="单人只读观察。先在本机体验分开和会合，不用启动游戏。";
+      stopSight=Item("停止本机观察",StopSight);
+      stopSight.Visibility=Visibility.Collapsed;
+      practiceMenu=Item("旅伴行动 · 本机演练…",OpenPractice);
+      practiceMenu.ToolTip="在棋盘上试试走位、出手、分头探路和会合。不会接管游戏角色。";
+      journeyMenu=Item("旅伴的打算 · 试走…",OpenJourney);
+      journeyMenu.ToolTip="无需启动游戏。默认本机模拟，单独同意后才能请 Astra 就虚构场景做决定。";
       SetupPulse();
       observer.Tick+=delegate{Observe();};
       observer.Start();
       MenuItem increment=null;
       increment=Item("增量读取原文（仅本机）",delegate{
+        if(increment.IsChecked)Adventures();
+        if(feed!=null)feed.Reset();
         feed=increment.IsChecked?new LocalFeed():null;
         if(battleWindow!=null){battleWindow.Feed=feed;battleWindow.Reload();}
       },true);
+      increment.ToolTip="在本机对照战斗记录，并为冒险记忆暂存最近 12 条探索检定线索。取消勾选会清空缓存。";
       history=Item("最近一战 · 本机记录…",OpenBattle);
       sendParty=Item("附上队伍状态发送这句话…",SendParty);
       partyTimer.Tick+=delegate{RefreshParty();};
@@ -220,14 +419,14 @@ namespace Campfire {
       pin=Item("气泡常驻",delegate{ScheduleHide();},true,false);
       Item("收起气泡",Fold);
       Item("退出篝火",delegate{Close();});
-      fade.Tick+=delegate { if(IsMouseOver||popup.IsOpen) return; Fold(); };
+      fade.Tick+=delegate { if(IsMouseOver||popup.IsOpen) return; HideBubble(true); };
       SourceInitialized+=delegate{
         hwnd=new WindowInteropHelper(this).Handle;
         HwndSource.FromHwnd(hwnd).AddHook(KeyHook);
       };
       Loaded+=delegate{art.Animate(motion.IsChecked);ScheduleHide();};
       Closed+=delegate{
-        closed=true; observer.Stop(); fade.Stop();partyTimer.Stop();waitTimer.Stop();ear.Dispose();Disconnect();if(notes!=null)notes.Dispose();if(hotKey.IsChecked) UnregisterHotKey(hwnd,Hot);
+        closed=true;reminder.Stop();StopSight();sight.Clear();observer.Stop();fade.Stop();partyTimer.Stop();waitTimer.Stop();ear.Dispose();Disconnect();if(notes!=null)notes.Dispose();if(hotKey.IsChecked)UnregisterHotKey(hwnd,Hot);
       };
       UpdateControls();
     }
@@ -242,7 +441,15 @@ namespace Campfire {
       var item=new MenuItem{Header=text,IsCheckable=check,IsChecked=value};
       item.Click+=delegate{click();};popup.Items.Add(item);return item;
     }
-    void OpenMenu(){popup.PlacementTarget=pet;popup.Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint;popup.IsOpen=true;}
+    void OpenMenu(){
+      if(reminder.Showing)reminder.Stop();
+      UpdateAdventureMenu();
+      popup.PlacementTarget=pet;popup.Placement=System.Windows.Controls.Primitives.PlacementMode.MousePoint;popup.IsOpen=true;
+    }
+    void UpdateAdventureMenu(){
+      int waiting=feed==null?0:feed.Count(trail.Refresh());
+      adventureMenu.Header=waiting==0?"冒险记忆":"冒险记忆  ·  "+waiting+" 条线索待核对";
+    }
     void ToggleNotes(){
       if(notes!=null){notes.Dispose();notes=null;}
       if(!allowNotes.IsChecked) return;
@@ -258,6 +465,114 @@ namespace Campfire {
         allowNotes.IsChecked=false;ShowText("暂时无法接收本机气泡。",false);
       }
     }
+    void ShowSightBadge(){
+      string badge=sightWindow==null?null:sightWindow.BadgeText;
+      sightBadge.Content=badge;
+      stopSight.Visibility=sightBadge.Visibility=badge==null?Visibility.Collapsed:Visibility.Visible;
+      sightMenu.Header=badge==null?"独立视角与本机演练…":"独立视角  ·  "+badge+"…";
+      if(badge==null||sightWindow.JourneyStopped){
+        if(reminder.Travel)reminder.Stop();
+      }else PresentIntention(sightWindow.TakeIntention());
+    }
+    internal void PresentIntention(TrailVoice voice){
+      if(voice!=null&&CanRehearse&&!mute.IsChecked&&!readingAdventure&&!partyTimer.IsEnabled&&
+          !popup.IsOpen&&input.Text.Length==0&&!pendingAside&&!showingAside&&!reminder.Waiting&&
+          (reminder.Travel||!reminder.Showing))reminder.Intention(voice);
+    }
+    internal void StopSight(){
+      if(sightWindow!=null)sightWindow.Close();
+    }
+    void StopJourney(){
+      if(reminder.Travel)reminder.Stop();
+      if(sightWindow!=null&&sightWindow.OnJourney)StopSight();
+    }
+    internal SightWindow PrepareSight(){
+      reminder.Stop();
+      if(sightWindow==null){
+        var window=new SightWindow(partyPath,sight,live);
+        window.JourneyGate=journeys;
+        sightWindow=window;
+        window.BadgeChanged+=ShowSightBadge;
+        window.Closed+=delegate{
+          window.BadgeChanged-=ShowSightBadge;
+          sightWindow=null;ShowSightBadge();
+        };
+      }else sightWindow.Resume(live);
+      sightWindow.CanRehearse=CanRehearse;
+      return sightWindow;
+    }
+    internal JourneyWindow PrepareJourney(){return new JourneyWindow(journeys);}
+    void OpenJourney(){
+      if(closed||busy||ear.Active||readingSight||readingAdventure||practicing)return;
+      if(sightWindow!=null&&sightWindow.OnJourney){OpenSight();return;}
+      reminder.Stop();readingSight=true;
+      try{
+        var window=PrepareJourney();window.Owner=this;window.ShowDialog();
+        if(window.Conversation!=null)DiscussTrip(window.Conversation);
+        else if(CanRehearse)reminder.Intention(window.Rehearsal);
+      }
+      catch(Exception){MessageBox.Show(this,"暂时无法打开旅伴的打算。请检查本机程序版本。","旅伴的打算");}
+      finally{readingSight=false;}
+    }
+    void OpenPractice(){
+      if(closed||busy||ear.Active||readingSight||readingAdventure)return;
+      reminder.Stop();practicing=true;
+      try{
+        var window=new PracticeWindow{Owner=this,CanRehearse=CanRehearse};window.ShowDialog();
+        if(CanRehearse&&window.Rehearsal!=null)reminder.Start(window.Rehearsal);
+      }
+      catch(Exception){MessageBox.Show(this,"暂时无法打开演练棋盘。请检查本机程序版本。","旅伴行动");}
+      finally{practicing=false;}
+    }
+    void OpenSight(){
+      if(closed||busy||ear.Active||readingSight||readingAdventure)return;
+      readingSight=true;
+      try{
+        var window=PrepareSight();
+        window.Owner=this;window.ShowCurrent();
+        if(window.Conversation!=null)DiscussTrip(window.Conversation);
+        else if(CanRehearse&&window.Rehearsal!=null)reminder.Start(window.Rehearsal);
+      }
+      catch(Exception){StopSight();MessageBox.Show(this,"暂时无法打开独立视角。请检查本机程序版本。","独立视角");}
+      finally{readingSight=false;}
+    }
+    AdventureTrail Adventures(){
+      if(trail==null){
+        var store=partyPath==Party.FileName?AdventureStore.ForPlayer():
+          new AdventureStore(System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(partyPath)));
+        trail=new AdventureTrail(partyPath,store);
+        trail.PageChanged+=delegate{if(feed!=null)feed.Reset();};
+      }
+      return trail;
+    }
+    void SetupAdventure(){
+      adventureMenu=Item("冒险记忆",delegate{});
+      var open=new MenuItem{Header="查看记录与写手记…"};
+      autoArchive=new MenuItem{Header="本次自动保存战斗摘要",IsCheckable=true};
+      var status=new MenuItem{IsEnabled=false};
+      var scan=new MenuItem{IsEnabled=false};
+      adventureMenu.Items.Add(open);adventureMenu.Items.Add(autoArchive);adventureMenu.Items.Add(status);adventureMenu.Items.Add(scan);
+      adventureMenu.SubmenuOpened+=delegate{
+        status.Header=trail==null?"未开启自动保存":trail.Status;
+        scan.Visibility=feed==null?Visibility.Collapsed:Visibility.Visible;
+        if(feed!=null)scan.Header=feed.Summary(trail.Current);
+      };
+      open.Click+=delegate{
+        if(busy||ear.Active||readingAdventure)return;
+        readingAdventure=true;
+        try{new AdventureWindow(Adventures(),live,feed,ear){Owner=this}.ShowDialog();}
+        catch(Exception){MessageBox.Show(this,"无法打开冒险记忆。请检查本机记录的格式与权限，原文件未被替换。","冒险记忆");}
+        finally{readingAdventure=false;}
+      };
+      autoArchive.Click+=delegate{
+        bool enable=autoArchive.IsChecked;
+        if(enable)enable=MessageBox.Show(this,"本次运行中，自动把观察到的已结束战斗统计保存为本机明文。每次读档单独记录。不会保存姓名、游戏原文或聊天，也不会自动发送。退出后停止，已有记录保留。开启吗？",
+          "本机冒险记忆",MessageBoxButton.YesNo,MessageBoxImage.Question,MessageBoxResult.No)==MessageBoxResult.Yes;
+        autoArchive.IsChecked=enable;
+        try{Adventures().SetAuto(enable);}
+        catch(Exception){autoArchive.IsChecked=false;MessageBox.Show(this,"无法访问本机冒险记忆目录。","冒险记忆");}
+      };
+    }
     void OpenBattle(){
       if(battleWindow!=null){battleWindow.Activate();return;}
       var folder=System.IO.Path.GetDirectoryName(System.IO.Path.GetFullPath(partyPath));
@@ -267,8 +582,10 @@ namespace Campfire {
     }
     void WatchParty(){
       if(busy||ear.Active)return;
+      reminder.Stop();
       if(partyTimer.IsEnabled){Fold();return;}
       fade.Stop();
+      showingAside=false;asideBadge.Visibility=Visibility.Collapsed;
       editor.Visibility=Visibility.Collapsed;bubble.Visibility=Visibility.Visible;
       scroll.ScrollToTop();partyTimer.Start();UpdateControls();RefreshParty();
     }
@@ -298,7 +615,7 @@ namespace Campfire {
       } else UnregisterHotKey(hwnd,Hot);
     }
     IntPtr KeyHook(IntPtr handle,int msg,IntPtr w,IntPtr l,ref bool handled){
-      if(msg==0x312&&w.ToInt32()==Hot&&hotKey.IsChecked&&IsEnabled&&!closed){
+      if(msg==0x312&&w.ToInt32()==Hot&&hotKey.IsChecked&&IsEnabled&&!closed&&!readingAdventure&&!readingSight){
         handled=true;
         if(!busy) ToggleMic();
       }
@@ -335,10 +652,13 @@ namespace Campfire {
     void SetNotice(string s){notice.Text=s;notice.ToolTip=s;}
     void UsageInfo(){
       if(!live || server==null||server.Turns==0) { SetNotice("尚未收到用量数据。");return;}
-      MessageBox.Show(this,"上次发送前："+server.Remaining+"\n\n"+(server.Usage??"本次未收到 Token 统计。")+"\n\n"+(keepReserve.IsChecked?"任一额度窗口仅余 15% 或更少时暂停发送。":"已关闭 15% 预留。")+"检查有延迟，无法精确预知单次消耗。","本次 Astra 会话",MessageBoxButton.OK,MessageBoxImage.Information);
+      MessageBox.Show(this,"上次发送前："+server.Remaining+"\n\n"+(server.Usage??"本次未收到 Token 统计。")+"\n\n"+(keepReserve.IsChecked?"手动聊天在任一额度窗口仅余 "+pulse.Style.Reserve+"% 或更少时暂停发送。":"手动聊天已关闭预留。")+"检查有延迟，无法精确预知单次消耗。","本次 Astra 会话",MessageBoxButton.OK,MessageBoxImage.Information);
     }
     void UpdateControls(){
       bool ready=!busy&&!ear.Active;
+      UpdateCompany(ready);
+      asideBadge.IsEnabled=ready;
+      sightBadge.IsEnabled=ready;
       title.Text=partyTimer.IsEnabled?"队伍 · 只读":live?"Astra":"篝火";mode.Content=live?"6.3 · 订阅":"本地试玩";
       watchParty.Header=partyTimer.IsEnabled?"收起队伍":"查看队伍（只读）";
       watchParty.IsEnabled=ready;sendParty.IsEnabled=ready&&live;
@@ -353,30 +673,45 @@ namespace Campfire {
       fixNames.IsEnabled=ready;
       autoMic.IsEnabled=live&&ready;
       journalMenu.IsEnabled=ready;
+      adventureMenu.IsEnabled=ready;
+      sightMenu.IsEnabled=ready;
+      practiceMenu.IsEnabled=ready;
+      journeyMenu.IsEnabled=ready;
       journalMenu.Header=journalText.Length!=0?"旅伴记忆 · 本次启用…":"旅伴记忆…";
       budget.IsEnabled=live && ready && server!=null && server.Turns>0;
     }
     void ScheduleHide(){
       fade.Stop();
+      fade.Interval=TimeSpan.FromSeconds(showingAside?30:17);
       if(!partyTimer.IsEnabled&&editor.Visibility!=Visibility.Visible&&!pin.IsChecked&&!ear.Active&&!busy)fade.Start();
     }
-    void ShowText(string s,bool edit){
+    void ShowText(string s,bool edit,bool proactive=false){
+      reminder.Stop();
       LeaveParty();
+      showingAside=proactive;asideBadge.Visibility=Visibility.Collapsed;
       line.Text=s;scroll.ScrollToTop();bubble.Visibility=Visibility.Visible;
       editor.Visibility=edit?Visibility.Visible:Visibility.Collapsed;
+      RefreshTopic();
       ScheduleHide();
     }
-    void Fold(){
-      quietUntil=clock.Elapsed.TotalSeconds+30;
+    void Fold(){HideBubble(false);}
+    void HideBubble(bool automatic){
+      if(reminder.Showing)reminder.Stop();
+      if(showingAside&&!automatic)pendingAside=false;
+      quietUntil=seconds()+30;
       LeaveParty();
       if(ear.Active) CancelMic();
       fade.Stop();editor.Visibility=Visibility.Collapsed;bubble.Visibility=Visibility.Collapsed;
+      asideBadge.Visibility=pendingAside?Visibility.Visible:Visibility.Collapsed;
     }
     void Edit(bool focus){
-      Silence();
+      reminder.Stop();
+      if(showingAside)pendingAside=false;
+      asideBadge.Visibility=Visibility.Collapsed;
       LeaveParty();
       fade.Stop();bubble.Visibility=Visibility.Visible;editor.Visibility=Visibility.Visible;
-      if(focus&&!busy&&!ear.Active){Activate();input.Focus();input.CaretIndex=input.Text.Length;}
+      RefreshTopic();
+      if(focus&&IsVisible&&!busy&&!ear.Active){Activate();input.Focus();input.CaretIndex=input.Text.Length;}
     }
     void ChangeMode(){
       if(busy||ear.Active) return;
@@ -412,7 +747,13 @@ namespace Campfire {
       UpdateControls();
     }
     void CancelMic(){ear.Dispose();input.Text=beforeSpeech;UpdateControls();SetNotice("听写已取消，麦克风已关闭。");}
-    void Disconnect(){speak.IsChecked=false;Silence();waitTimer.Stop();elapsed.Stop();journalText="";var old=server;server=null;if(old!=null)old.Dispose();}
+    void Disconnect(){
+      StopJourney();
+      speak.IsChecked=shareStats.IsChecked=wander.IsChecked=false;StopWander();Silence("已断开");
+      lastAside=null;showingAside=pendingAside=false;asideBadge.Visibility=Visibility.Collapsed;
+      replay.IsEnabled=false;replay.Header="回看上次回应";
+      waitTimer.Stop();elapsed.Stop();journalText="";var old=server;server=null;if(old!=null)old.Dispose();
+    }
     void StopReply(){
       Disconnect();busy=false;UpdateControls();
       ShowText("已停止，临时会话已结束。",true);SetNotice("输入已保留，已处理的内容可能计入额度。");
@@ -422,16 +763,16 @@ namespace Campfire {
       var text=input.Text.Trim();
       if(text.Length==0||text.Length>360){SetNotice("请输入 1 至 360 个字。");return;}
       if(!live) {
-        ShowText(Local.Reply(text,++index),true);input.Clear();SetNotice(DefaultNotice());input.Focus();return;
+        ShowText(pulse.Style.LocalAnswer(text,++index),true);input.Clear();SetNotice(DefaultNotice());input.Focus();return;
       }
       if(server==null)server=new Astra{PartyPath=partyPath};
-      server.Reserve=keepReserve.IsChecked?15:0;
+      server.Reserve=keepReserve.IsChecked?pulse.Style.Reserve:0;
       var current=server;busy=true; UpdateControls();
       SetNotice("连接中 · 可以点停止结束本次会话");
       elapsed.Restart();waitTimer.Start();
       ShowText("正在连接 Codex…",true);
       try{
-        var answer=await current.Reply(text,journalText,party);
+        var answer=await current.Converse(text,journalText,party,pulse.Style);
         if(closed||server!=current)return;
         waitTimer.Stop();elapsed.Stop();
         input.Clear();SetNotice("耗时 "+elapsed.Elapsed.TotalSeconds.ToString("0.0")+" 秒 · "+current.Remaining);

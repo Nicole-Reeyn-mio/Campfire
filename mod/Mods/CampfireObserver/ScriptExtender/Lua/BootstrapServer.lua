@@ -1,6 +1,13 @@
 -- Server side, single-player preview. No game commands or persistent variables.
 local path = "Campfire/state.json"
 local generation = 0
+-- A missing optional module must not disable the existing party and battle feed.
+local hasView, view = pcall(function() return Ext.Require("Perspective.lua") end)
+local hasRoam, roam = pcall(function() return Ext.Require("Roam.lua") end)
+hasRoam=hasView and hasRoam and type(roam)=="table" and type(roam.Poll)=="function" and type(roam.Reset)=="function"
+hasView = hasView and type(view) == "table" and type(view.Poll) == "function"
+local trace = hasView and view.Trace
+-- CAMPFIRE_WALK_SERVER (only the separate lab build adds the experiment)
 
 local function turn(id, entity)
     local combat = Osi.IsInCombat(id)
@@ -193,6 +200,8 @@ end
 local function listen(name, arity, fn)
     local ok = pcall(function()
         Ext.Osiris.RegisterListener(name, arity, "after", function(...)
+            -- A failed optional comparison must never drop a battle event.
+            if trace and not pcall(trace.Event,name,...) then pcall(trace.Reset) end
             local success = pcall(fn, ...)
             if not success then missed = true end
         end)
@@ -371,6 +380,8 @@ end
 
 local function reset()
     generation = generation + 1
+    if hasView then pcall(view.Reset) end
+    if hasRoam then pcall(roam.Reset) end
     recent, ended, sequence, seenCombat = {}, nil, 0, {}
     session = tostring(Ext.Timer.MonotonicTime()) .. "-" .. generation
     pcall(finish, "interrupted")
@@ -380,11 +391,24 @@ local function reset()
     battle, dirty = nil, false
 end
 
-local function write(data)
+local function write(data,observed)
     data.session = session
     data.serial = sequence
     data.fighting = battle ~= nil and not battle.closed
-    Ext.IO.SaveFile(path, Ext.Json.Stringify(data))
+    if hasView then data.perspective = 1 end
+    if hasRoam then
+        data.roam=1
+        if observed then pcall(roam.Poll,data,roster) else pcall(roam.Reset) end
+    end
+    if trace then data.turnTrace = 1 end
+    if hasView and view.Guide then
+        data.routeGuide=1
+        if view.Guide.Decisions then data.trailChoice=1 end
+        if view.Guide.Step then data.stepWatch=1 end
+        if view.Guide.Pilot then data.walkLab=1 end
+        if view.Guide.Hints then data.routeHint=1 end
+    end
+    return Ext.IO.SaveFile(path, Ext.Json.Stringify(data))
 end
 
 Ext.Events.SessionLoading:Subscribe(function()
@@ -399,9 +423,12 @@ Ext.Events.SessionLoaded:Subscribe(function()
         if current ~= generation then return end
         local ok, data = pcall(snapshot)
         if not ok then data = { version = 2, status = "error" } end
-        if not pcall(observe, data) then missed = true end
-        pcall(write, data)
+        local observed = pcall(observe, data)
+        if not observed then missed = true end
+        local written, saved = pcall(write, data, observed)
+        if hasRoam and (not written or not saved) then pcall(roam.Reset) end
         pcall(flush)
+        if hasView and observed and written and saved then pcall(view.Poll, data, roster, display) end
         Ext.Timer.WaitForRealtime(1000, sample)
     end
     sample()

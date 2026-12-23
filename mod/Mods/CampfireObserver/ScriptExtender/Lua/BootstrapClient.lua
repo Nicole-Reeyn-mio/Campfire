@@ -2,6 +2,10 @@
 local request = "Campfire/read-log.txt"
 local result = "Campfire/game-log.json"
 local last, generation = nil, 0
+local loadedHint,hint=pcall(function() return Ext.Require("TrailHint.lua") end)
+local function resetHint()
+    if loadedHint and type(hint)=="table" and hint.Reset then pcall(hint.Reset) end
+end
 local function reply(ticket, status, lines, skipped, clipped)
     Ext.IO.SaveFile(result, Ext.Json.Stringify({
         version = 1, ticket = ticket, status = status, lines = lines,
@@ -87,9 +91,10 @@ local function poll(session)
         else reply(ticket, "unavailable") end
     end)
 end
-Ext.Events.SessionLoading:Subscribe(function() generation = generation + 1 end)
+Ext.Events.SessionLoading:Subscribe(function() generation = generation + 1;resetHint() end)
 Ext.Events.SessionLoaded:Subscribe(function()
     generation = generation + 1
+    resetHint()
     local session = generation
     local function check()
         if session ~= generation then return end

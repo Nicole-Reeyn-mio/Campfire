@@ -1,0 +1,123 @@
+<Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ Background="#FFF9EB" TextElement.FontFamily="Microsoft YaHei UI, Microsoft YaHei"
+ TextElement.Foreground="#432D38" TextElement.FontSize="14" UseLayoutRounding="True">
+ <Grid.Resources>
+  <Style TargetType="Button">
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Padding" Value="14,7"/>
+   <Setter Property="FontSize" Value="13"/>
+   <Setter Property="Foreground" Value="#533834"/>
+   <Setter Property="Background" Value="#F5E6C9"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="Button">
+     <Border x:Name="Surface" CornerRadius="7" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+      <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".8"/></Trigger>
+      <Trigger Property="IsPressed" Value="True"><Setter TargetName="Surface" Property="Opacity" Value=".65"/></Trigger>
+      <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Surface" Property="Opacity" Value=".47"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+  <Style TargetType="TextBox">
+   <Setter Property="BorderBrush" Value="#DECBAA"/>
+   <Setter Property="Padding" Value="9,7"/>
+   <Setter Property="Foreground" Value="#432D38"/>
+   <Setter Property="Background" Value="#FFFEF9"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+  </Style>
+  <Style TargetType="ListBoxItem">
+   <Setter Property="Padding" Value="10,9"/>
+   <Setter Property="Margin" Value="0,1"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Template"><Setter.Value>
+    <ControlTemplate TargetType="ListBoxItem">
+     <Border x:Name="Card" CornerRadius="8" Padding="{TemplateBinding Padding}" Background="Transparent">
+      <ContentPresenter/>
+     </Border>
+     <ControlTemplate.Triggers>
+      <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Card" Property="Background" Value="#F5E6C9"/></Trigger>
+      <Trigger Property="IsSelected" Value="True"><Setter TargetName="Card" Property="Background" Value="#D5EAE1"/></Trigger>
+     </ControlTemplate.Triggers>
+    </ControlTemplate>
+   </Setter.Value></Setter>
+  </Style>
+ </Grid.Resources>
+ <Grid Margin="23,19,23,17">
+  <Grid.RowDefinitions>
+   <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+   <RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+  </Grid.RowDefinitions>
+  <DockPanel>
+   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+    <Button Name="Reload" Content="刷新" Margin="0,0,8,0"/>
+    <Button Name="Clues" Content="探索线索" Margin="0,0,8,0" ToolTip="从本次增量读取中挑选检定结果，仅保存你确认的条目"/>
+    <Button Name="Capture" Content="记下最近一战" Margin="0,0,8,0" ToolTip="仅保存本次载入中已结束的战斗统计，不保留姓名、技能或日志"/>
+    <Button Name="NewNote" Content="＋ 写手记" Background="#196758" Foreground="White"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal">
+    <Path Data="M10 0 Q11 9 20 11 Q11 12 10 22 Q8 12 0 11 Q8 9 10 0Z" Fill="#DF9631" VerticalAlignment="Center"/>
+    <TextBlock Text="冒险记忆" FontWeight="Bold" FontSize="23" Margin="9,0" VerticalAlignment="Center"/>
+   </StackPanel>
+  </DockPanel>
+  <TextBlock Grid.Row="1" Name="Context" Foreground="#80583C" FontSize="13" TextWrapping="Wrap" Margin="0,12,0,16"/>
+  <Grid Grid.Row="2">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="235"/><ColumnDefinition Width="16"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+   <DockPanel>
+    <ComboBox Name="Pages" DockPanel.Dock="Top" Padding="7" Margin="0,0,0,10" FontSize="13" MaxDropDownHeight="280"/>
+    <Grid>
+     <ListBox Name="Entries" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"/>
+     <TextBlock Name="Empty" Foreground="#886048" TextWrapping="Wrap" Margin="11,15" IsHitTestVisible="False"
+      Text="这一页还没有记录。&#10;&#10;你可以写下刚做过的选择，或在脱战后记下一场战斗。"/>
+    </Grid>
+   </DockPanel>
+   <Border Grid.Column="2" CornerRadius="12" BorderBrush="#E5D5B9" BorderThickness="1" Padding="17,14" Background="#FFFDF6">
+    <Grid>
+     <Grid.RowDefinitions>
+      <RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/>
+     </Grid.RowDefinitions>
+     <TextBlock Name="Source" Foreground="#196758" FontSize="13" TextWrapping="Wrap" Margin="0,0,0,7"/>
+     <TextBox Grid.Row="1" Name="Heading" FontSize="16" FontWeight="Bold" ToolTip="标题，最多 40 字"/>
+     <Border Grid.Row="2" Name="FactsPanel" Background="#EDF5EF" Padding="10,8" CornerRadius="6" Margin="0,10,0,0">
+      <StackPanel>
+       <TextBlock Name="Facts" FontSize="13" LineHeight="21" TextWrapping="Wrap" Foreground="#254F46"/>
+       <DockPanel Name="Review" Visibility="Collapsed" Margin="0,5,0,0">
+        <Button Name="Reveal" DockPanel.Dock="Right" Content="核对原文" Padding="9,4" Background="#D3E8DC" Foreground="#165948"
+          ToolTip="本机显示一行游戏日志，可能含角色名。原文不会自动写入手记或发送。"/>
+        <TextBlock Name="Stamp" VerticalAlignment="Center" FontSize="12" Foreground="#486A5B" ToolTip="按本批新增日志的行号区分同一时间读到的检定"/>
+       </DockPanel>
+       <ScrollViewer Name="Excerpt" Visibility="Collapsed" Margin="0,7,0,0" VerticalScrollBarVisibility="Auto" MaxHeight="46">
+        <Border Background="#FFFEF9" Padding="8,5" CornerRadius="4">
+         <TextBlock Name="Original" TextWrapping="Wrap" FontSize="13" Foreground="#59402D"/>
+        </Border>
+       </ScrollViewer>
+      </StackPanel>
+     </Border>
+     <DockPanel Grid.Row="3" Margin="0,14,0,6">
+      <TextBlock Name="Count" DockPanel.Dock="Right" FontSize="12" Foreground="#886048" VerticalAlignment="Center"/>
+      <TextBlock Text="我的手记" FontWeight="Bold" VerticalAlignment="Center"/>
+      <Button Name="Dictate" DockPanel.Dock="Right" Content="听写" Padding="9,4" Margin="0,0,9,0" ToolTip="本机听写一句，追加到手记末尾，不自动保存或发送"/>
+      <ComboBox Name="NoteSource" Width="139" Margin="12,0,0,0" HorizontalAlignment="Left"
+       Padding="6,3" FontSize="13" ToolTip="标注手记来源，避免把传闻、推测或计划当成经历"/>
+     </DockPanel>
+     <TextBox Name="Note" Grid.Row="4" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Auto"
+      VerticalContentAlignment="Top" ToolTip="记下你的见闻或想法。手记与战斗统计分开保留。"/>
+     <DockPanel Grid.Row="5" Margin="0,13,0,0">
+      <Button Name="Delete" DockPanel.Dock="Left" Foreground="#99392E" Background="#F9E9E0" Content="删除"/>
+      <Button Name="Skip" DockPanel.Dock="Left" Content="忽略线索" Visibility="Collapsed" ToolTip="去掉这条候选，保留自己写的内容"/>
+      <Button Name="Detach" DockPanel.Dock="Left" Content="转为独立手记" Visibility="Collapsed" ToolTip="保留自己写的文字和来源，去掉检定和读档关联，核对后再保存"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+       <Button Name="Ask" Content="和 Astra 聊这条…" Margin="0,0,7,0"/>
+       <Button Name="Save" Content="保存到本机" Background="#196758" Foreground="White"/>
+      </StackPanel>
+     </DockPanel>
+    </Grid>
+   </Border>
+  </Grid>
+  <TextBlock Grid.Row="3" Name="Status" TextWrapping="Wrap" Margin="0,14,0,0" FontSize="13" Foreground="#795338"/>
+ </Grid>
+</Grid>
